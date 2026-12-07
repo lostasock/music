@@ -181,22 +181,44 @@
   // ---------- audio ----------
   const Ctx = window.AudioContext || window.webkitAudioContext;
   let ctx;
-  try { ctx = new Ctx({ sampleRate: SR }); } catch (e) { ctx = new Ctx(); }
+  // iPhones: play even with the ring/silent switch on silent (Safari 17+; Web Audio is muted otherwise)
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}
+  // ?rate=48000 forces another rate, to test what phones that won't run at 44.1 kHz do
+  const want = +new URLSearchParams(location.search).get("rate") || SR;
+  try { ctx = new Ctx({ sampleRate: want }); } catch (e) { ctx = new Ctx(); }
   const RATE = ctx.sampleRate, scale = RATE / SR;
   const bufs = {}, shift = {};
   let cur = null;   // { src, gain, t0 (ctx time of the selection's first sample), len (samples), a }
 
   // where the probe sits in the decoded sound: the decoder's delay, in samples
-  function align(buf, pr) {
-    const x = buf.getChannelData(0);
+  // The probe (PROBE samples of the PCM that was encoded, at 44.1 kHz) at the context's rate: as it is,
+  // or resampled by the browser when the context runs at another rate (decodeAudioData resamples
+  // every sound to the context's rate, so the delay has to be measured at that rate too).
+  async function probeAt(pr) {
     const b = Uint8Array.from(atob(pr.pcm), c => c.charCodeAt(0));
-    const p = new Int16Array(b.buffer);
-    const s = new Float32Array(p.length);
+    const p = new Int16Array(b.buffer), s = new Float32Array(p.length);
+    for (let i = 0; i < p.length; i++) s[i] = p[i] / 32768;
+    if (RATE === SR) return s;
+    const OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const oc = new OC(1, Math.ceil(s.length * scale), RATE);
+    const src = oc.createBuffer(1, s.length, SR);
+    src.getChannelData(0).set(s);
+    const n = oc.createBufferSource(); n.buffer = src; n.connect(oc.destination); n.start(0);
+    const r = await (oc.startRendering.length ? new Promise(ok => { oc.oncomplete = e => ok(e.renderedBuffer); oc.startRendering(); })
+                                              : oc.startRendering());
+    return r.getChannelData(0).slice();
+  }
+  // where the probe sits in the decoded sound: the decoder's delay, in samples at the context's rate
+  async function align(buf, pr) {
+    const x = buf.getChannelData(0), s0 = await probeAt(pr);
+    const edge = RATE === SR ? 0 : 64;            // a resampled probe's ends aren't exact: leave them out
+    const s = s0.subarray(edge, s0.length - edge);
     let ss = 0;
-    for (let i = 0; i < p.length; i++) { s[i] = p[i] / 32768; ss += s[i] * s[i]; }
+    for (let i = 0; i < s.length; i++) ss += s[i] * s[i];
+    const base = Math.round(pr.at * scale) + edge;
     let best = -2, bestD = 0;
-    for (let d = -64; d <= 2400; d++) {
-      const o = pr.at + d;
+    for (let d = -64; d <= Math.round(2400 * scale); d++) {
+      const o = base + d;
       if (o < 0 || o + s.length > x.length) continue;
       let dot = 0, xx = 0;
       for (let i = 0; i < s.length; i++) { const v = x[o + i]; dot += v * s[i]; xx += v * v; }
@@ -208,12 +230,10 @@
   async function loadMode(m) {
     const ab = await unlock(m.file);
     const buf = await new Promise((ok, bad) => ctx.decodeAudioData(ab, ok, bad));
-    if (RATE === SR) {
-      const r = align(buf, m.probe);
-      shift[m.id] = r.d;
-      console.log("[showcase] " + m.id + ": decoder delay " + r.d + " samples, match " + r.c.toFixed(4));
-      if (r.c < 0.98) status("Couldn't line up " + m.label + " exactly (match " + r.c.toFixed(3) + ")");
-    } else shift[m.id] = 0;
+    const r = await align(buf, m.probe);
+    shift[m.id] = r.d;
+    console.log("[showcase] " + m.id + ": " + RATE + " Hz, decoder delay " + r.d + " samples, match " + r.c.toFixed(4));
+    if (r.c < 0.98) status("Couldn't line up " + m.label + " exactly (match " + r.c.toFixed(3) + ")");
     bufs[m.id] = buf;
     renderMixes();
   }
