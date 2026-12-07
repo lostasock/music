@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Showcase</title>
+<!-- Built by iPlusOneMusic/scripts/showcase_page.py. The key is the part of the link after '#'. -->
+<style>
+  :root {
+    --bg: #141218; --surface: #1d1b20; --surface2: #2b2930; --on: #e6e0e9; --dim: #cac4d0;
+    --outline: #938f99; --primary: #d0bcff; --on-primary: #381e72;
+    --sel: #3d5afe; --unsel: #455a64; --sounding: rgba(255, 255, 255, .5);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--on);
+    font: 15px/1.35 Roboto, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  #msg { padding: 32px 20px; text-align: center; color: var(--dim); }
+  #app { display: none; flex-direction: column; height: 100dvh; max-width: 900px; margin: 0 auto; }
+  header { padding: 12px 16px 4px; }
+  header h1 { margin: 0; font-size: 20px; font-weight: 500; }
+  header .sub { font-size: 12px; color: var(--dim); margin-top: 2px; }
+  .mixes { display: flex; gap: 0; margin: 8px 12px 4px; border: 1px solid var(--outline); border-radius: 20px;
+    overflow: hidden; }
+  .mixes button { flex: 1; border: 0; background: transparent; padding: 8px 2px; font-size: 13px;
+    border-left: 1px solid var(--outline); }
+  .mixes button:first-child { border-left: 0; }
+  .mixes button.on { background: #4a4458; color: #e8def8; font-weight: 500; }
+  .mixes button:disabled { color: #6c6872; cursor: default; }
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #grid { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 8px; display: grid;
+    grid-template-columns: repeat(4, 1fr); align-content: start; }
+  .cell { padding: 2px 4px; }
+  .cell div { height: 50px; border-radius: 25px; background: var(--unsel); display: flex; align-items: center;
+    justify-content: center; font-size: 16px; color: var(--on-primary); user-select: none; border: 2px solid transparent; }
+  .cell.sel div { background: var(--sel); }
+  .cell.sounding div { border-color: var(--sounding); }
+  #sheetPane { display: none; flex: 1.3; min-height: 0; overflow-y: auto; border-top: 1px solid var(--surface2);
+    padding: 8px 10px 16px; }
+  body.sheet #sheetPane { display: block; }
+  #sheet svg { width: 100%; height: auto; display: block; color: var(--dim); fill: currentColor; }
+  #sheet g.measure { fill: currentColor; }
+  #sheet g.measure { cursor: pointer; }
+  #sheet g.measure.sel { color: #8c9eff; }
+  #sheet g.measure.sel .staff > path { stroke: #8c9eff; }
+  .note-exp { font-size: 12px; color: var(--dim); margin: 0 2px 8px; }
+  #tab { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-top: 12px; }
+  #tab pre { margin: 0; font: 11px/1.25 ui-monospace, Consolas, "Roboto Mono", monospace; color: var(--dim);
+    padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+  #tab pre .n { color: var(--outline); }
+  #tab pre.sel { background: rgba(61, 90, 254, .28); color: #e8eaff; }
+  .controls { border-top: 1px solid var(--surface2); padding: 6px 12px 2px; display: flex; align-items: center;
+    justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .size { display: flex; align-items: center; gap: 4px; }
+  .icon { width: 44px; height: 44px; border-radius: 22px; border: 0; background: transparent; display: inline-flex;
+    align-items: center; justify-content: center; }
+  .icon:hover { background: rgba(230, 224, 233, .08); }
+  .icon:disabled { opacity: .38; cursor: default; background: transparent; }
+  .icon svg { width: 24px; height: 24px; fill: currentColor; }
+  .size .n { min-width: 64px; text-align: center; font-size: 15px; }
+  .toggle { border: 1px solid var(--outline); border-radius: 8px; background: transparent; padding: 7px 12px;
+    display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+  .toggle.on { background: #4a4458; border-color: #4a4458; color: #e8def8; }
+  .toggle svg { width: 18px; height: 18px; fill: currentColor; }
+  .toggle .tag { font-size: 11px; color: var(--dim); }
+  .transport { display: flex; justify-content: space-around; align-items: center;
+    padding: 4px 12px calc(10px + env(safe-area-inset-bottom)); }
+  .transport .icon { width: 64px; height: 64px; border-radius: 32px; }
+  .transport .icon svg { width: 36px; height: 36px; }
+  .transport #play { background: var(--primary); color: var(--on-primary); }
+  .transport #play svg { width: 40px; height: 40px; }
+  #status { font-size: 11px; color: var(--outline); text-align: center; min-height: 14px; padding: 0 12px; }
+</style>
+</head>
+<body>
+<div id="msg">Opening…</div>
+<div id="app">
+  <header><h1 id="title"></h1><div class="sub" id="sub"></div></header>
+  <div class="mixes" id="mixes"></div>
+  <main>
+    <div id="grid"></div>
+    <div id="sheetPane">
+      <div class="note-exp">Experimental: the notes were transcribed by machine from the mandolin track, so some
+        will be wrong. Tap a bar to select it.</div>
+      <div id="sheet"></div>
+      <div id="tab"></div>
+    </div>
+  </main>
+  <div class="controls">
+    <div class="size">
+      <button class="icon" id="minus" aria-label="Fewer bars"><svg viewBox="0 0 24 24"><path d="M19 13H5v-2h14v2z"/></svg></button>
+      <span class="n" id="size"></span>
+      <button class="icon" id="plus" aria-label="More bars"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></button>
+    </div>
+    <button class="toggle" id="loop"><svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>Loop</button>
+    <button class="toggle" id="sheetBtn">Sheet and tab <span class="tag">experimental</span></button>
+  </div>
+  <div class="transport">
+    <button class="icon" id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+    <button class="icon" id="play" aria-label="Play"></button>
+    <button class="icon" id="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+  </div>
+  <div id="status"></div>
+</div>
+<script>
+(async () => {
+  "use strict";
+  const msg = document.getElementById("msg");
+  const keyText = location.hash.slice(1);
+  if (!keyText) { msg.textContent = "Open this page from its full link."; return; }
+  if (!window.crypto || !crypto.subtle) { msg.textContent = "This page needs https."; return; }
+
+  // ---------- unlocking ----------
+  let key;
+  try {
+    const raw = Uint8Array.from(atob(keyText.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+    key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+  } catch (e) { msg.textContent = "This link doesn't open the page."; return; }
+  async function unlock(name) {
+    const r = await fetch(name, { cache: "no-cache" });
+    if (!r.ok) throw new Error(name + ": " + r.status);
+    const buf = await r.arrayBuffer();
+    return crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(4, 16) }, key, buf.slice(16));
+  }
+  let D;
+  try { D = JSON.parse(new TextDecoder().decode(await unlock("data.enc"))); }
+  catch (e) { msg.textContent = "This link doesn't open the page."; return; }
+
+  // ---------- state ----------
+  const SR = D.sr, BARS = D.bars, N = BARS.length;
+  const S = { start: 0, size: 2, loop: true, mode: D.modes[0].id, sheet: false };
+  try { Object.assign(S, JSON.parse(localStorage.getItem("showcase:" + D.title) || "{}")); } catch (e) {}
+  S.start = Math.min(Math.max(0, S.start | 0), N - 1); S.size = Math.min(Math.max(1, S.size | 0), N);
+  const save = () => { try { localStorage.setItem("showcase:" + D.title, JSON.stringify(S)); } catch (e) {} };
+
+  document.title = D.title;
+  document.getElementById("title").textContent = D.title;
+  document.getElementById("sub").textContent = D.credit + " · " + N + " bars";
+  msg.style.display = "none";
+  document.getElementById("app").style.display = "flex";
+  const $ = id => document.getElementById(id);
+  const status = t => { $("status").textContent = t || ""; };
+
+  // ---------- selection (Chop Play 2's SelectionLogic, multi-segment mode) ----------
+  const endIdx = () => Math.min(S.start + S.size, N) - 1;
+  function forward() {
+    const last = endIdx();
+    if (N - last - 1 > 0) S.start = last + 1;
+    else if (S.size + 1 <= N) { S.start = 0; S.size += 1; }
+  }
+  function backward() {
+    if (S.start > 0) { S.start = Math.max(S.start - 1 - S.size + 1, 0); }
+    else { const n = S.size - 1; if (n > 0) { S.start = Math.max(N - n, 0); S.size = n; } else { S.start = 0; S.size = 1; } }
+  }
+
+  // ---------- audio ----------
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  let ctx;
+  try { ctx = new Ctx({ sampleRate: SR }); } catch (e) { ctx = new Ctx(); }
+  const RATE = ctx.sampleRate, scale = RATE / SR;
+  const bufs = {}, shift = {};
+  let cur = null;   // { src, gain, t0 (ctx time of the selection's first sample), len (samples), a }
+
+  // where the probe sits in the decoded sound: the decoder's delay, in samples
+  function align(buf, pr) {
+    const x = buf.getChannelData(0);
+    const b = Uint8Array.from(atob(pr.pcm), c => c.charCodeAt(0));
+    const p = new Int16Array(b.buffer);
+    const s = new Float32Array(p.length);
+    let ss = 0;
+    for (let i = 0; i < p.length; i++) { s[i] = p[i] / 32768; ss += s[i] * s[i]; }
+    let best = -2, bestD = 0;
+    for (let d = -64; d <= 2400; d++) {
+      const o = pr.at + d;
+      if (o < 0 || o + s.length > x.length) continue;
+      let dot = 0, xx = 0;
+      for (let i = 0; i < s.length; i++) { const v = x[o + i]; dot += v * s[i]; xx += v * v; }
+      const c = dot / Math.sqrt(xx * ss || 1);
+      if (c > best) { best = c; bestD = d; }
+    }
+    return { d: bestD, c: best };
+  }
+  async function loadMode(m) {
+    const ab = await unlock(m.file);
+    const buf = await new Promise((ok, bad) => ctx.decodeAudioData(ab, ok, bad));
+    if (RATE === SR) {
+      const r = align(buf, m.probe);
+      shift[m.id] = r.d;
+      console.log("[showcase] " + m.id + ": decoder delay " + r.d + " samples, match " + r.c.toFixed(4));
+      if (r.c < 0.98) status("Couldn't line up " + m.label + " exactly (match " + r.c.toFixed(3) + ")");
+    } else shift[m.id] = 0;
+    bufs[m.id] = buf;
+    renderMixes();
+  }
+  const samp = i => Math.round(i * scale);
+  function selBuffer(id) {
+    const a = samp(BARS[S.start][0]), b = samp(BARS[endIdx()][1]), n = b - a;
+    const src = bufs[id].getChannelData(0), d = shift[id] || 0;
+    const out = ctx.createBuffer(1, n, RATE), o = out.getChannelData(0);
+    o.set(src.subarray(Math.max(0, a + d), Math.min(src.length, a + d + n)));
+    const f = Math.round(0.003 * RATE);      // 3 ms fades, as the deck's clips
+    for (let i = 0; i < f; i++) { o[i] *= i / f; o[n - 1 - i] *= i / f; }
+    return out;
+  }
+  function source(buf, when, offset) {
+    const s = ctx.createBufferSource(), g = ctx.createGain();
+    s.buffer = buf; s.loop = S.loop;   // loops on the buffer's exact length: sample-exact, no gap
+    s.connect(g); g.connect(ctx.destination);
+    s.start(when, offset || 0);
+    s.onended = () => { if (cur && cur.src === s) { cur = null; render(); } };
+    return { src: s, gain: g };
+  }
+  function stop() {
+    if (cur) { const c = cur; cur = null; try { c.src.onended = null; c.src.stop(); } catch (e) {} }
+    render();
+  }
+  function play() {
+    if (!bufs[S.mode]) { status("Still loading that sound…"); return; }
+    stop();
+    if (ctx.state !== "running") ctx.resume();
+    const buf = selBuffer(S.mode), when = ctx.currentTime + 0.04;
+    cur = Object.assign(source(buf, when, 0), { t0: when, len: buf.length, a: samp(BARS[S.start][0]) });
+    render();
+  }
+  function switchMode(id) {
+    S.mode = id; save(); renderMixes();
+    if (!cur || !bufs[id]) return;
+    // hand over at the same place in the selection, with a 5 ms crossfade
+    const when = ctx.currentTime + 0.03, len = cur.len;
+    let pos = Math.round((when - cur.t0) * RATE);
+    if (pos >= len && !S.loop) return;
+    pos = ((pos % len) + len) % len;
+    const old = cur, nb = selBuffer(id);
+    const nw = source(nb, when, pos / RATE);
+    nw.gain.gain.setValueAtTime(0, when); nw.gain.gain.linearRampToValueAtTime(1, when + 0.005);
+    old.gain.gain.setValueAtTime(1, when); old.gain.gain.linearRampToValueAtTime(0, when + 0.005);
+    old.src.onended = null; old.src.stop(when + 0.01);
+    cur = Object.assign(nw, { t0: when - pos / RATE, len, a: old.a });
+  }
+
+  // ---------- drawing ----------
+  const grid = $("grid"), cells = [];
+  for (let i = 0; i < N; i++) {
+    const c = document.createElement("div");
+    c.className = "cell"; c.innerHTML = "<div>" + (i + 1) + "</div>";
+    c.onclick = () => select(i);
+    grid.appendChild(c); cells.push(c);
+  }
+  function select(i) {
+    S.start = i; save();
+    if (cur) play(); else render();
+    keepInView();
+  }
+  function renderMixes() {
+    const box = $("mixes"); box.innerHTML = "";
+    for (const m of D.modes) {
+      const b = document.createElement("button");
+      b.textContent = m.label + (bufs[m.id] ? "" : " …");
+      b.disabled = !bufs[m.id];
+      b.className = S.mode === m.id ? "on" : "";
+      b.onclick = () => switchMode(m.id);
+      box.appendChild(b);
+    }
+  }
+  const PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+  const STOP = '<svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>';
+  let sheetBars = [], tabBars = [];
+  function render() {
+    const e = endIdx();
+    for (let i = 0; i < N; i++) cells[i].classList.toggle("sel", i >= S.start && i <= e);
+    for (let i = 0; i < sheetBars.length; i++) if (sheetBars[i]) sheetBars[i].classList.toggle("sel", i >= S.start && i <= e);
+    for (let i = 0; i < tabBars.length; i++) tabBars[i].classList.toggle("sel", i >= S.start && i <= e);
+    const n = e - S.start + 1;
+    $("size").textContent = n + (n === 1 ? " bar" : " bars");
+    $("minus").disabled = S.size <= 1; $("plus").disabled = S.size >= N;
+    $("loop").classList.toggle("on", S.loop);
+    $("sheetBtn").classList.toggle("on", S.sheet);
+    document.body.classList.toggle("sheet", S.sheet);
+    $("play").innerHTML = cur ? STOP : PLAY;
+    $("play").setAttribute("aria-label", cur ? "Stop" : "Play");
+    if (!cur) for (const c of cells) c.classList.remove("sounding");
+  }
+  function keepInView() {
+    const c = cells[S.start], g = grid;
+    if (c.offsetTop < g.scrollTop || c.offsetTop + c.offsetHeight > g.scrollTop + g.clientHeight)
+      g.scrollTop = c.offsetTop - g.clientHeight / 3;
+    if (S.sheet) {
+      const p = $("sheetPane"), m = sheetBars[S.start];
+      if (m) {
+        const r = m.getBoundingClientRect(), pr = p.getBoundingClientRect();
+        if (r.top < pr.top || r.bottom > pr.bottom) p.scrollTop += r.top - pr.top - 12;
+      }
+    }
+  }
+  // the bar being heard: a thin outline, as Chop Play 2
+  let lastSounding = -1;
+  (function tick() {
+    let k = -1;
+    if (cur) {
+      let pos = (ctx.currentTime - cur.t0) * RATE;
+      if (pos >= 0) {
+        if (S.loop) pos %= cur.len;
+        if (pos < cur.len) {
+          const abs = cur.a + pos;
+          for (k = S.start; k < endIdx() && samp(BARS[k + 1][0]) <= abs; k++) {}
+        }
+      }
+    }
+    if (k !== lastSounding) {
+      if (lastSounding >= 0 && cells[lastSounding]) cells[lastSounding].classList.remove("sounding");
+      if (k >= 0) cells[k].classList.add("sounding");
+      lastSounding = k;
+    }
+    requestAnimationFrame(tick);
+  })();
+
+  // ---------- sheet and tab (drawn the first time they're shown) ----------
+  function buildSheet() {
+    if (sheetBars.length) return;
+    $("sheet").innerHTML = D.sheet;
+    sheetBars = [];
+    for (let i = 0; i < N; i++) sheetBars.push(document.getElementById("m" + i));
+    $("sheet").addEventListener("click", ev => {
+      const m = ev.target.closest && ev.target.closest("g.measure");
+      if (m && /^m\d+$/.test(m.id)) select(+m.id.slice(1));
+    });
+    const tab = $("tab");
+    D.tab.forEach((t, i) => {
+      const p = document.createElement("pre");
+      const lines = t.split("\n"), num = String(i + 1);   // the bar number at the start of the chord line
+      lines[0] = lines[0].padEnd(3).slice(num.length);
+      p.innerHTML = '<span class="n">' + num + "</span>" + lines.join("\n").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      p.onclick = () => select(i);
+      tab.appendChild(p); tabBars.push(p);
+    });
+  }
+
+  // ---------- controls ----------
+  $("play").onclick = () => { if (cur) stop(); else play(); };
+  $("next").onclick = () => { forward(); save(); keepInView(); play(); };
+  $("prev").onclick = () => { backward(); save(); keepInView(); play(); };
+  $("minus").onclick = () => { if (S.size > 1) { S.size--; save(); if (cur) play(); else render(); } };
+  $("plus").onclick = () => { if (S.size < N) { S.size++; save(); if (cur) play(); else render(); } };
+  $("loop").onclick = () => { S.loop = !S.loop; save(); if (cur) cur.src.loop = S.loop; render(); };
+  $("sheetBtn").onclick = () => { S.sheet = !S.sheet; save(); if (S.sheet) buildSheet(); render(); keepInView(); };
+  document.addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT") return;
+    if (e.code === "Space") { e.preventDefault(); $("play").click(); }
+    else if (e.code === "ArrowRight") $("next").click();
+    else if (e.code === "ArrowLeft") $("prev").click();
+  });
+
+  if (S.sheet) buildSheet();
+  renderMixes(); render(); keepInView();
+  // the chosen sound first, then the rest
+  const order = [D.modes.find(m => m.id === S.mode) || D.modes[0], ...D.modes.filter(m => m.id !== S.mode)];
+  if (!D.modes.some(m => m.id === S.mode)) S.mode = D.modes[0].id;
+  status("Loading sounds…");
+  try { for (const m of order) await loadMode(m); if ($("status").textContent === "Loading sounds…") status(""); }
+  catch (e) { status("A sound didn't load: " + e.message); }
+  window.__showcase = { D, bufs, shift, ctx, S, BARS };
+})();
+</script>
+</body>
+</html>
