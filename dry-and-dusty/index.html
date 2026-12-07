@@ -130,8 +130,9 @@
 
   // ---------- state ----------
   const SR = D.sr, BARS = D.bars, N = BARS.length;
-  const S = { start: 0, size: 2, loop: true, mode: D.modes[0].id, sheet: false };
+  const S = { start: 0, size: 2, loop: false, mode: D.modes[0].id, sheet: false };
   try { Object.assign(S, JSON.parse(localStorage.getItem("showcase:" + D.title) || "{}")); } catch (e) {}
+  S.loop = false;   // Loop is off each time the page opens (user, 2026-12-08)
   S.start = Math.min(Math.max(0, S.start | 0), N - 1); S.size = Math.min(Math.max(1, S.size | 0), N);
   const save = () => { try { localStorage.setItem("showcase:" + D.title, JSON.stringify(S)); } catch (e) {} };
 
