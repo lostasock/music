@@ -30,8 +30,19 @@
   .mixes button.on { background: #4a4458; color: #e8def8; font-weight: 500; }
   .mixes button:disabled { color: #6c6872; cursor: default; }
   main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  #grid { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 8px; display: grid;
-    grid-template-columns: repeat(4, 1fr); align-content: start; }
+  #gridWrap { flex: 1; min-height: 0; display: flex; }
+  #grid { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 2px 6px 8px; position: relative;
+    scrollbar-width: none; }
+  #grid::-webkit-scrollbar { display: none; }
+  /* Chop Play 2's song overview rail: the whole tune coloured by part, a box round what's on screen */
+  #rail { width: 12px; flex: none; margin: 0 4px 0 2px; cursor: pointer; touch-action: none; display: none; }
+  #grid .hint { font-size: 12px; color: var(--dim); margin: 0 4px 6px; }
+  /* parts as Chop Play 2's sections: each its own block on fresh rows, a labelled spine on the left */
+  .block { margin-top: 4px; border-left: 4px solid var(--c); border-radius: 2px; padding-left: 6px; }
+  .block.guess { border-left-style: dashed; }
+  .block .hdr { color: var(--c); font-size: 13px; line-height: 14px; padding: 2px 4px; }
+  .block .hdr .q { color: var(--dim); }
+  .block .cells { display: grid; grid-template-columns: repeat(4, 1fr); }
   .cell { padding: 2px 4px; }
   .cell div { height: 50px; border-radius: 25px; background: var(--unsel); display: flex; align-items: center;
     justify-content: center; font-size: 16px; color: var(--on-primary); user-select: none; border: 2px solid transparent; }
@@ -39,14 +50,15 @@
   .cell.sounding div { border-color: var(--sounding); }
   #sheetPane { display: none; flex: 1.3; min-height: 0; overflow-y: auto; border-top: 1px solid var(--surface2);
     padding: 8px 10px 16px; }
-  body.sheet #sheetPane { display: block; }
+  body.view-sheet #sheetPane, body.view-tab #sheetPane { display: block; }
+  body.view-sheet #tab, body.view-tab #sheet { display: none; }
   #sheet svg { width: 100%; height: auto; display: block; color: var(--dim); fill: currentColor; }
   #sheet g.measure { fill: currentColor; }
   #sheet g.measure { cursor: pointer; }
   #sheet g.measure.sel { color: #8c9eff; }
   #sheet g.measure.sel .staff > path { stroke: #8c9eff; }
   .note-exp { font-size: 12px; color: var(--dim); margin: 0 2px 8px; }
-  #tab { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-top: 12px; }
+  #tab { display: flex; flex-wrap: wrap; gap: 10px 14px; }
   #tab pre { margin: 0; font: 11px/1.25 ui-monospace, Consolas, "Roboto Mono", monospace; color: var(--dim);
     padding: 4px 6px; border-radius: 6px; cursor: pointer; }
   #tab pre .n { color: var(--outline); }
@@ -64,7 +76,13 @@
     display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
   .toggle.on { background: #4a4458; border-color: #4a4458; color: #e8def8; }
   .toggle svg { width: 18px; height: 18px; fill: currentColor; }
-  .toggle .tag { font-size: 11px; color: var(--dim); }
+  .viewSel { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+  .viewSel .tag { font-size: 10px; color: var(--dim); line-height: 11px; }
+  .seg { display: flex; border: 1px solid var(--outline); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-left: 1px solid var(--outline); background: transparent; padding: 6px 10px;
+    font-size: 14px; }
+  .seg button:first-child { border-left: 0; }
+  .seg button.on { background: #4a4458; color: #e8def8; }
   .transport { display: flex; justify-content: space-around; align-items: center;
     padding: 4px 12px calc(10px + env(safe-area-inset-bottom)); }
   .transport .icon { width: 64px; height: 64px; border-radius: 32px; }
@@ -80,7 +98,7 @@
   <header><h1 id="title"></h1><div class="sub" id="sub"></div></header>
   <div class="mixes" id="mixes"></div>
   <main>
-    <div id="grid"></div>
+    <div id="gridWrap"><div id="grid"></div><canvas id="rail" aria-label="Song overview"></canvas></div>
     <div id="sheetPane">
       <div class="note-exp">Experimental: the notes were transcribed by machine from the mandolin track, so some
         will be wrong. Tap a bar to select it.</div>
@@ -95,7 +113,8 @@
       <button class="icon" id="plus" aria-label="More bars"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></button>
     </div>
     <button class="toggle" id="loop"><svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>Loop</button>
-    <button class="toggle" id="sheetBtn">Sheet and tab <span class="tag">experimental</span></button>
+    <div class="viewSel"><span class="tag">notation · experimental</span>
+      <div class="seg" id="view"><button data-v="none">None</button><button data-v="sheet">Sheet</button><button data-v="tab">Tab</button></div></div>
   </div>
   <div class="transport">
     <button class="icon" id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
@@ -130,8 +149,11 @@
 
   // ---------- state ----------
   const SR = D.sr, BARS = D.bars, N = BARS.length;
-  const S = { start: 0, size: 2, loop: false, mode: D.modes[0].id, sheet: false };
+  const S = { start: 0, size: 2, loop: false, mode: D.modes[0].id, view: "none" };
   try { Object.assign(S, JSON.parse(localStorage.getItem("showcase:" + D.title) || "{}")); } catch (e) {}
+  if (S.sheet && !("view" in JSON.parse(localStorage.getItem("showcase:" + D.title) || "{}"))) S.view = "sheet";
+  delete S.sheet;
+  if (!["none", "sheet", "tab"].includes(S.view)) S.view = "none";
   S.loop = false;   // Loop is off each time the page opens (user, 2026-12-08)
   S.start = Math.min(Math.max(0, S.start | 0), N - 1); S.size = Math.min(Math.max(1, S.size | 0), N);
   const save = () => { try { localStorage.setItem("showcase:" + D.title, JSON.stringify(S)); } catch (e) {} };
@@ -243,12 +265,52 @@
 
   // ---------- drawing ----------
   const grid = $("grid"), cells = [];
-  for (let i = 0; i < N; i++) {
-    const c = document.createElement("div");
-    c.className = "cell"; c.innerHTML = "<div>" + (i + 1) + "</div>";
-    c.onclick = () => select(i);
-    grid.appendChild(c); cells.push(c);
+  // Chop Play 2's ChopPlayColors.sectionColor: fixed names, else a colour picked by the name's hash
+  const NAMED = { verse: "#64B5F6", chorus: "#81C784", bridge: "#FFD54F", instrumental: "#BA68C8",
+    "instrumental solo": "#4DB6AC", intro: "#FFB74D", outro: "#E57373" };
+  const CUSTOM = ["#4FC3F7", "#AED581", "#FF8A65", "#9575CD", "#F06292", "#DCE775", "#4DD0E1", "#A1887F"];
+  function sectionColor(label) {
+    const l = label.toLowerCase();
+    if (NAMED[l]) return NAMED[l];
+    let h = 0;
+    for (let i = 0; i < l.length; i++) h = (Math.imul(31, h) + l.charCodeAt(i)) | 0;   // Java's String.hashCode
+    return CUSTOM[((h % CUSTOM.length) + CUSTOM.length) % CUSTOM.length];
   }
+  const secs = (D.sections && D.sections.length) ? D.sections : [{ start: 0, label: "", sure: true }];
+  if (secs.some(s => !s.sure)) {
+    const h = document.createElement("div");
+    h.className = "hint";
+    h.textContent = "A and B parts: those marked ? (dashed) are guesses.";
+    grid.appendChild(h);
+  }
+  // each part numbered by its time through the tune: A1 A1 B1 A2 A2 B2 ...; the colour stays the part's
+  let pass = 1;
+  secs.forEach((s, si) => {
+    if (si > 0 && s.label === secs[0].label && secs[si - 1].label !== secs[0].label) pass++;
+    s.name = s.label ? s.label + pass : "";
+  });
+  secs.forEach((s, si) => {
+    const end = si + 1 < secs.length ? secs[si + 1].start : N;
+    const b = document.createElement("div");
+    b.className = "block" + (s.sure ? "" : " guess");
+    b.style.setProperty("--c", s.label ? sectionColor(s.label) : "transparent");
+    if (s.label) {
+      const hd = document.createElement("div");
+      hd.className = "hdr";
+      hd.innerHTML = s.name + (s.sure ? "" : ' <span class="q">?</span>');
+      b.appendChild(hd);
+    }
+    const box = document.createElement("div");
+    box.className = "cells";
+    for (let i = s.start; i < end; i++) {
+      const c = document.createElement("div");
+      c.className = "cell"; c.innerHTML = "<div>" + (i + 1) + "</div>";
+      c.onclick = () => select(i);
+      box.appendChild(c); cells[i] = c;
+    }
+    b.appendChild(box);
+    grid.appendChild(b);
+  });
   function select(i) {
     S.start = i; save();
     if (cur) play(); else render();
@@ -277,8 +339,9 @@
     $("size").textContent = n + (n === 1 ? " bar" : " bars");
     $("minus").disabled = S.size <= 1; $("plus").disabled = S.size >= N;
     $("loop").classList.toggle("on", S.loop);
-    $("sheetBtn").classList.toggle("on", S.sheet);
-    document.body.classList.toggle("sheet", S.sheet);
+    for (const b of $("view").children) b.classList.toggle("on", b.dataset.v === S.view);
+    document.body.classList.toggle("view-sheet", S.view === "sheet");
+    document.body.classList.toggle("view-tab", S.view === "tab");
     $("play").innerHTML = cur ? STOP : PLAY;
     $("play").setAttribute("aria-label", cur ? "Stop" : "Play");
     if (!cur) for (const c of cells) c.classList.remove("sounding");
@@ -287,8 +350,8 @@
     const c = cells[S.start], g = grid;
     if (c.offsetTop < g.scrollTop || c.offsetTop + c.offsetHeight > g.scrollTop + g.clientHeight)
       g.scrollTop = c.offsetTop - g.clientHeight / 3;
-    if (S.sheet) {
-      const p = $("sheetPane"), m = sheetBars[S.start];
+    if (S.view !== "none") {
+      const p = $("sheetPane"), m = (S.view === "sheet" ? sheetBars : tabBars)[S.start];
       if (m) {
         const r = m.getBoundingClientRect(), pr = p.getBoundingClientRect();
         if (r.top < pr.top || r.bottom > pr.bottom) p.scrollTop += r.top - pr.top - 12;
@@ -345,7 +408,9 @@
   $("minus").onclick = () => { if (S.size > 1) { S.size--; save(); if (cur) play(); else render(); } };
   $("plus").onclick = () => { if (S.size < N) { S.size++; save(); if (cur) play(); else render(); } };
   $("loop").onclick = () => { S.loop = !S.loop; save(); if (cur) cur.src.loop = S.loop; render(); };
-  $("sheetBtn").onclick = () => { S.sheet = !S.sheet; save(); if (S.sheet) buildSheet(); render(); keepInView(); };
+  for (const b of $("view").children) b.onclick = () => {
+    S.view = b.dataset.v; save(); if (S.view !== "none") buildSheet(); render(); keepInView(); queueRail();
+  };
   document.addEventListener("keydown", e => {
     if (e.target.tagName === "INPUT") return;
     if (e.code === "Space") { e.preventDefault(); $("play").click(); }
@@ -353,8 +418,73 @@
     else if (e.code === "ArrowLeft") $("prev").click();
   });
 
-  if (S.sheet) buildSheet();
-  renderMixes(); render(); keepInView();
+  // ---------- song overview rail (Chop Play 2 issue #36) ----------
+  const rail = $("rail");
+  const span0 = BARS[0][0], span1 = BARS[N - 1][1];
+  // same-label neighbours merged: only a change of part shows a break
+  const railBlocks = [];
+  secs.forEach((s, si) => {
+    if (!s.label) return;
+    const end = si + 1 < secs.length ? secs[si + 1].start : N;
+    const a = BARS[s.start][0], b = BARS[end - 1][1], last = railBlocks[railBlocks.length - 1];
+    if (last && last.label === s.label && a <= last.b) last.b = Math.max(last.b, b);
+    else railBlocks.push({ label: s.label, a, b });
+  });
+  if (railBlocks.length) rail.style.display = "block";
+  function visibleRange() {   // first and last bar at least half on screen, in samples
+    const gr = grid.getBoundingClientRect();
+    let lo = -1, hi = -1;
+    for (let i = 0; i < N; i++) {
+      const r = cells[i].getBoundingClientRect();
+      const vis = Math.min(r.bottom, gr.bottom) - Math.max(r.top, gr.top);
+      if (vis * 2 >= r.height) { if (lo < 0) lo = i; hi = i; }
+      else if (lo >= 0 && r.top > gr.bottom) break;
+    }
+    return lo < 0 ? null : [BARS[lo][0], BARS[hi][1]];
+  }
+  function drawRail() {
+    if (!railBlocks.length) return;
+    const dpr = window.devicePixelRatio || 1, w = rail.clientWidth, h = rail.clientHeight;
+    if (!w || !h) return;
+    if (rail.width !== Math.round(w * dpr) || rail.height !== Math.round(h * dpr)) {
+      rail.width = Math.round(w * dpr); rail.height = Math.round(h * dpr);
+    }
+    const g = rail.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    const stroke = 1.5, railW = 6, margin = (w - railW) / 2, railH = h - 2 * margin;
+    const yOf = t => margin + Math.min(1, Math.max(0, (t - span0) / (span1 - span0))) * railH;
+    const round = (x, y, ww, hh, r) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, ww, hh, r) : g.rect(x, y, ww, hh); };
+    g.fillStyle = "#49454f"; round(margin, margin, railW, railH, railW / 2); g.fill();
+    const gap = 1.5;
+    for (const bl of railBlocks) {
+      const top = yOf(bl.a) + gap / 2, bot = yOf(bl.b) - gap / 2;
+      if (bot > top) { g.fillStyle = sectionColor(bl.label); g.fillRect(margin, top, railW, bot - top); }
+    }
+    const v = visibleRange();
+    if (v) {
+      const top = yOf(v[0]) - margin + stroke / 2, bot = yOf(v[1]) + margin - stroke / 2;
+      g.strokeStyle = "rgba(255,255,255,.9)"; g.lineWidth = stroke;
+      round(stroke / 2, top, w - stroke, Math.max(0, bot - top), 3); g.stroke();
+    }
+  }
+  let railQueued = false;
+  const queueRail = () => { if (!railQueued) { railQueued = true; requestAnimationFrame(() => { railQueued = false; drawRail(); }); } };
+  grid.addEventListener("scroll", queueRail, { passive: true });
+  window.addEventListener("resize", queueRail);
+  if (window.ResizeObserver) new ResizeObserver(queueRail).observe(grid);
+  // tap or drag the rail to bring that part of the tune into view (it's a scroll bar here)
+  function railTo(ev) {
+    const r = rail.getBoundingClientRect(), f = Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height));
+    const t = span0 + f * (span1 - span0);
+    let k = 0; while (k < N - 1 && BARS[k + 1][0] <= t) k++;
+    const c = cells[k];
+    grid.scrollTop = c.offsetTop - grid.clientHeight / 2 + c.offsetHeight / 2;
+  }
+  rail.addEventListener("pointerdown", ev => { rail.setPointerCapture(ev.pointerId); railTo(ev); });
+  rail.addEventListener("pointermove", ev => { if (rail.hasPointerCapture(ev.pointerId)) railTo(ev); });
+
+  if (S.view !== "none") buildSheet();
+  renderMixes(); render(); keepInView(); queueRail();
   // the chosen sound first, then the rest
   const order = [D.modes.find(m => m.id === S.mode) || D.modes[0], ...D.modes.filter(m => m.id !== S.mode)];
   if (!D.modes.some(m => m.id === S.mode)) S.mode = D.modes[0].id;
