@@ -19,7 +19,8 @@
   button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   #msg { padding: 32px 20px; text-align: center; color: var(--dim); }
   #app { display: none; flex-direction: column; height: 100dvh; max-width: 900px; margin: 0 auto; }
-  header { padding: 12px 16px 4px; }
+  header { padding: 10px 12px 4px 16px; }
+  header .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   header h1 { margin: 0; font-size: 20px; font-weight: 500; }
   header .sub { font-size: 12px; color: var(--dim); margin-top: 2px; }
   .mixes { display: flex; gap: 0; margin: 8px 12px 4px; border: 1px solid var(--outline); border-radius: 20px;
@@ -49,7 +50,7 @@
   .cell.sel div { background: var(--sel); }
   .cell.sounding div { border-color: var(--sounding); }
   #sheetPane { display: none; flex: 1.3; min-height: 0; overflow-y: auto; border-top: 1px solid var(--surface2);
-    padding: 8px 10px 16px; }
+    padding: 0 10px 8px; }
   body.view-sheet #sheetPane, body.view-tab #sheetPane { display: block; }
   body.view-sheet #tab, body.view-tab #sheet { display: none; }
   #sheet svg { width: 100%; height: auto; display: block; color: var(--dim); fill: currentColor; }
@@ -57,12 +58,25 @@
   #sheet g.measure { cursor: pointer; }
   #sheet g.measure.sel { color: #8c9eff; }
   #sheet g.measure.sel .staff > path { stroke: #8c9eff; }
-  .note-exp { font-size: 12px; color: var(--dim); margin: 0 2px 8px; }
-  #tab { display: flex; flex-wrap: wrap; gap: 10px 14px; }
-  #tab pre { margin: 0; font: 11px/1.25 ui-monospace, Consolas, "Roboto Mono", monospace; color: var(--dim);
-    padding: 4px 6px; border-radius: 6px; cursor: pointer; }
-  #tab pre .n { color: var(--outline); }
-  #tab pre.sel { background: rgba(61, 90, 254, .28); color: #e8eaff; }
+  .note-exp { position: sticky; top: 0; z-index: 1; background: var(--bg); padding: 6px 2px 6px; margin: 0;
+    font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; }
+  /* tab drawn as lines: a fixed slot per 16th (--cw wide), bars side by side as many as fit */
+  #tab { display: flex; flex-wrap: wrap; row-gap: 8px; --cw: 11px; --lab: 12px; }
+  .tb { --tbg: var(--bg); position: relative; background: var(--tbg); cursor: pointer; border-radius: 3px;
+    font: 11px/12px ui-monospace, Consolas, "Roboto Mono", monospace; color: var(--on); }
+  .tb.first { padding-left: var(--lab); }
+  .tb.sel { --tbg: #20265a; }
+  .tb .hd { position: relative; height: 13px; width: calc(16 * var(--cw)); color: var(--dim); }
+  .tb .hd .ch { position: absolute; top: 0; color: #e8def8; font-family: Roboto, system-ui, sans-serif; font-size: 11px; }
+  .tb .strs { position: relative; width: calc(16 * var(--cw)); border-right: 1px solid var(--outline); }
+  .tb.first .strs { border-left: 1px solid var(--outline); }
+  .tb .st { position: relative; height: 12px;
+    background: linear-gradient(var(--outline), var(--outline)) center / 100% 1px no-repeat; }
+  .tb .f { position: absolute; top: 0; min-width: var(--cw); text-align: center; background: var(--tbg); }
+  .tb .lab { display: none; position: absolute; left: 0; top: 13px; width: var(--lab); color: var(--outline);
+    font-size: 10px; line-height: 12px; }
+  .tb.first .lab { display: block; }
   .controls { border-top: 1px solid var(--surface2); padding: 6px 12px 2px; display: flex; align-items: center;
     justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .size { display: flex; align-items: center; gap: 4px; }
@@ -95,13 +109,17 @@
 <body>
 <div id="msg">Opening…</div>
 <div id="app">
-  <header><h1 id="title"></h1><div class="sub" id="sub"></div></header>
+  <header>
+    <div class="top"><h1 id="title"></h1>
+      <div class="viewSel"><span class="tag">notation · experimental</span>
+        <div class="seg" id="view"><button data-v="none">None</button><button data-v="sheet">Sheet</button><button data-v="tab">Tab</button></div></div></div>
+    <div class="sub" id="sub"></div>
+  </header>
   <div class="mixes" id="mixes"></div>
   <main>
     <div id="gridWrap"><div id="grid"></div><canvas id="rail" aria-label="Song overview"></canvas></div>
     <div id="sheetPane">
-      <div class="note-exp">Experimental: the notes were transcribed by machine from the mandolin track, so some
-        will be wrong. Tap a bar to select it.</div>
+      <div class="note-exp">Transcribed by machine: some notes will be wrong. Tap a bar to select it.</div>
       <div id="sheet"></div>
       <div id="tab"></div>
     </div>
@@ -113,8 +131,6 @@
       <button class="icon" id="plus" aria-label="More bars"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></button>
     </div>
     <button class="toggle" id="loop"><svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>Loop</button>
-    <div class="viewSel"><span class="tag">notation · experimental</span>
-      <div class="seg" id="view"><button data-v="none">None</button><button data-v="sheet">Sheet</button><button data-v="tab">Tab</button></div></div>
   </div>
   <div class="transport">
     <button class="icon" id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
@@ -374,7 +390,9 @@
       const p = $("sheetPane"), m = (S.view === "sheet" ? sheetBars : tabBars)[S.start];
       if (m) {
         const r = m.getBoundingClientRect(), pr = p.getBoundingClientRect();
-        if (r.top < pr.top || r.bottom > pr.bottom) p.scrollTop += r.top - pr.top - 12;
+        // the selection's first row at the top, just under the note (which stays put)
+        const under = pr.top + p.clientTop + p.querySelector(".note-exp").offsetHeight;
+        if (r.top < under || r.bottom > pr.bottom) p.scrollTop += r.top - under - (S.view === "sheet" ? 4 : 0);
       }
     }
   }
@@ -406,20 +424,65 @@
     $("sheet").innerHTML = D.sheet;
     sheetBars = [];
     for (let i = 0; i < N; i++) sheetBars.push(document.getElementById("m" + i));
+    // a tap anywhere picks the bar: the one whose staff spans the tap across, nearest it up and down
     $("sheet").addEventListener("click", ev => {
-      const m = ev.target.closest && ev.target.closest("g.measure");
-      if (m && /^m\d+$/.test(m.id)) select(+m.id.slice(1));
+      let best = -1, bestD = Infinity;
+      sheetBars.forEach((m, i) => {
+        if (!m) return;
+        const r = (m.querySelector(".staff") || m).getBoundingClientRect();
+        if (ev.clientX < r.left || ev.clientX > r.right) return;
+        const d = ev.clientY < r.top ? r.top - ev.clientY : ev.clientY > r.bottom ? ev.clientY - r.bottom : 0;
+        if (d < bestD) { bestD = d; best = i; }
+      });
+      if (best >= 0) select(best);
     });
     const tab = $("tab");
     D.tab.forEach((t, i) => {
-      const p = document.createElement("pre");
-      const lines = t.split("\n"), num = String(i + 1);   // the bar number at the start of the chord line
-      lines[0] = lines[0].padEnd(3).slice(num.length);
-      p.innerHTML = '<span class="n">' + num + "</span>" + lines.join("\n").replace(/&/g, "&amp;").replace(/</g, "&lt;");
-      p.onclick = () => select(i);
-      tab.appendChild(p); tabBars.push(p);
+      const d = document.createElement("div");
+      d.className = "tb";
+      let h = '<div class="lab">e<br>A<br>D<br>G</div><div class="hd">';
+      for (const [c, name] of t.c) h += '<span class="ch" style="left:calc(' + c + ' * var(--cw))">' + name + "</span>";
+      h += '</div><div class="strs">';
+      for (const st of [3, 2, 1, 0]) {          // e on top, G at the bottom
+        h += '<div class="st">';
+        for (const [s, c, f] of t.n) if (s === st) h += '<span class="f" style="left:calc(' + c + ' * var(--cw))">' + f + "</span>";
+        h += "</div>";
+      }
+      d.innerHTML = h + "</div>";
+      d.onclick = () => select(i);
+      tab.appendChild(d); tabBars.push(d);
     });
+    layoutTab();
   }
+
+  // as many bars to a row as fit with a 16th at least 10 px wide; string names only at a row's start
+  function layoutTab() {
+    const tab = $("tab"), W = tab.clientWidth;
+    if (!W || !tabBars.length) return;
+    const lab = 12, n = Math.max(1, Math.floor((W - lab - 2) / (16 * 10 + 1)));
+    const cw = Math.min(16, Math.floor(((W - lab - 2) / n - 1) / 16));
+    tab.style.setProperty("--cw", cw + "px");
+    let top = null;
+    for (const b of tabBars) b.classList.remove("first");
+    for (const b of tabBars) {
+      if (b.offsetTop !== top) { b.classList.add("first"); top = b.offsetTop; }
+    }
+    // giving a row's first bar its string names can push its last bar down a row: settle once more
+    top = null;
+    for (const b of tabBars) {
+      const first = b.offsetTop !== top;
+      if (first !== b.classList.contains("first")) b.classList.toggle("first", first);
+      top = b.offsetTop;
+    }
+    // the pane just tall enough for 6 bars (3 rows of 2 on a phone), under the one-line note
+    const pane = $("sheetPane"), note = pane.querySelector(".note-exp"), cs = getComputedStyle(pane);
+    const perRow = tabBars.filter(b => b.offsetTop === tabBars[0].offsetTop).length;
+    const rows = Math.ceil(6 / perRow), rowH = tabBars[0].offsetHeight, gap = parseFloat(getComputedStyle(tab).rowGap) || 0;
+    pane.style.flex = "none";
+    pane.style.height = Math.ceil(note.offsetHeight + rows * rowH + (rows - 1) * gap
+                                  + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth)) + "px";
+  }
+  if (window.ResizeObserver) new ResizeObserver(() => { if (S.view === "tab") layoutTab(); }).observe($("sheetPane"));
 
   // ---------- controls ----------
   $("play").onclick = () => { if (cur) stop(); else play(); };
@@ -429,7 +492,10 @@
   $("plus").onclick = () => { if (S.size < N) { S.size++; save(); if (cur) play(); else render(); } };
   $("loop").onclick = () => { S.loop = !S.loop; save(); if (cur) cur.src.loop = S.loop; render(); };
   for (const b of $("view").children) b.onclick = () => {
-    S.view = b.dataset.v; save(); if (S.view !== "none") buildSheet(); render(); keepInView(); queueRail();
+    S.view = b.dataset.v; save(); if (S.view !== "none") buildSheet(); render();
+    if (S.view !== "tab") { $("sheetPane").style.flex = ""; $("sheetPane").style.height = ""; }
+    if (S.view === "tab") layoutTab();
+    keepInView(); queueRail();
   };
   document.addEventListener("keydown", e => {
     if (e.target.tagName === "INPUT") return;
@@ -504,7 +570,7 @@
   rail.addEventListener("pointermove", ev => { if (rail.hasPointerCapture(ev.pointerId)) railTo(ev); });
 
   if (S.view !== "none") buildSheet();
-  renderMixes(); render(); keepInView(); queueRail();
+  renderMixes(); render(); if (S.view === "tab") layoutTab(); keepInView(); queueRail();
   // the chosen sound first, then the rest
   const order = [D.modes.find(m => m.id === S.mode) || D.modes[0], ...D.modes.filter(m => m.id !== S.mode)];
   if (!D.modes.some(m => m.id === S.mode)) S.mode = D.modes[0].id;
