@@ -60,7 +60,10 @@
   #sheet g.measure.sel .staff > path { stroke: #8c9eff; }
   .note-exp { position: sticky; top: 0; z-index: 1; background: var(--bg); padding: 6px 2px 6px; margin: 0;
     font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden;
-    text-overflow: ellipsis; }
+    text-overflow: ellipsis; display: flex; align-items: center; gap: 8px; }
+  .note-exp .seg { flex: none; border-radius: 6px; }
+  .note-exp .seg button { padding: 2px 9px; font-size: 11px; line-height: 14px; }
+  #srcNote { overflow: hidden; text-overflow: ellipsis; }
   /* tab drawn as lines: a fixed slot per 16th (--cw wide), bars side by side as many as fit */
   #tab { display: flex; flex-wrap: wrap; row-gap: 8px; --cw: 11px; --lab: 12px; }
   .tb { --tbg: var(--bg); position: relative; background: var(--tbg); cursor: pointer; border-radius: 3px;
@@ -111,7 +114,7 @@
 <div id="app">
   <header>
     <div class="top"><h1 id="title"></h1>
-      <div class="viewSel"><span class="tag">notation · experimental</span>
+      <div class="viewSel"><span class="tag">notation</span>
         <div class="seg" id="view"><button data-v="none">None</button><button data-v="sheet">Sheet</button><button data-v="tab">Tab</button></div></div></div>
     <div class="sub" id="sub"></div>
   </header>
@@ -119,7 +122,7 @@
   <main>
     <div id="gridWrap"><div id="grid"></div><canvas id="rail" aria-label="Song overview"></canvas></div>
     <div id="sheetPane">
-      <div class="note-exp">Transcribed by machine: some notes will be wrong. Tap a bar to select it.</div>
+      <div class="note-exp"><div class="seg" id="src"></div><span id="srcNote"></span></div>
       <div id="sheet"></div>
       <div id="tab"></div>
     </div>
@@ -165,11 +168,12 @@
 
   // ---------- state ----------
   const SR = D.sr, BARS = D.bars, N = BARS.length;
-  const S = { start: 0, size: 2, loop: false, mode: D.modes[0].id, view: "none" };
+  const S = { start: 0, size: 2, loop: false, mode: D.modes[0].id, view: "none", src: D.notation[0].id };
   try { Object.assign(S, JSON.parse(localStorage.getItem("showcase:" + D.title) || "{}")); } catch (e) {}
   if (S.sheet && !("view" in JSON.parse(localStorage.getItem("showcase:" + D.title) || "{}"))) S.view = "sheet";
   delete S.sheet;
   if (!["none", "sheet", "tab"].includes(S.view)) S.view = "none";
+  if (!D.notation.some(v => v.id === S.src)) S.src = D.notation[0].id;
   S.loop = false;   // Loop is off each time the page opens (user, 2026-12-08)
   S.start = Math.min(Math.max(0, S.start | 0), N - 1); S.size = Math.min(Math.max(1, S.size | 0), N);
   const save = () => { try { localStorage.setItem("showcase:" + D.title, JSON.stringify(S)); } catch (e) {} };
@@ -376,6 +380,7 @@
     $("minus").disabled = S.size <= 1; $("plus").disabled = S.size >= N;
     $("loop").classList.toggle("on", S.loop);
     for (const b of $("view").children) b.classList.toggle("on", b.dataset.v === S.view);
+    for (const b of $("src").children) b.classList.toggle("on", b.dataset.v === S.src);
     document.body.classList.toggle("view-sheet", S.view === "sheet");
     document.body.classList.toggle("view-tab", S.view === "tab");
     $("play").innerHTML = cur ? STOP : PLAY;
@@ -389,10 +394,11 @@
     if (S.view !== "none") {
       const p = $("sheetPane"), m = (S.view === "sheet" ? sheetBars : tabBars)[S.start];
       if (m) {
-        const r = m.getBoundingClientRect(), pr = p.getBoundingClientRect();
+        // on the sheet, the whole line: its bar number and chord names sit above the bar itself
+        const r = (S.view === "sheet" && m.closest("g.system") || m).getBoundingClientRect(), pr = p.getBoundingClientRect();
         // the selection's first row at the top, just under the note (which stays put)
         const under = pr.top + p.clientTop + p.querySelector(".note-exp").offsetHeight;
-        if (r.top < under || r.bottom > pr.bottom) p.scrollTop += r.top - under - (S.view === "sheet" ? 4 : 0);
+        if (r.top < under || r.bottom > pr.bottom) p.scrollTop += r.top - under - (S.view === "sheet" ? 2 : 0);
       }
     }
   }
@@ -419,25 +425,19 @@
   })();
 
   // ---------- sheet and tab (drawn the first time they're shown) ----------
+  // one transcription on the page at a time (both use ids m0, m1, ...): Tristan's or the machine's
+  let built = null;
   function buildSheet() {
-    if (sheetBars.length) return;
-    $("sheet").innerHTML = D.sheet;
-    sheetBars = [];
+    if (built === S.src) return;
+    built = S.src;
+    const V = D.notation.find(v => v.id === S.src);
+    $("srcNote").textContent = V.note;
+    $("sheet").innerHTML = V.sheet;
+    $("tab").innerHTML = "";
+    sheetBars = []; tabBars = [];
     for (let i = 0; i < N; i++) sheetBars.push(document.getElementById("m" + i));
-    // a tap anywhere picks the bar: the one whose staff spans the tap across, nearest it up and down
-    $("sheet").addEventListener("click", ev => {
-      let best = -1, bestD = Infinity;
-      sheetBars.forEach((m, i) => {
-        if (!m) return;
-        const r = (m.querySelector(".staff") || m).getBoundingClientRect();
-        if (ev.clientX < r.left || ev.clientX > r.right) return;
-        const d = ev.clientY < r.top ? r.top - ev.clientY : ev.clientY > r.bottom ? ev.clientY - r.bottom : 0;
-        if (d < bestD) { bestD = d; best = i; }
-      });
-      if (best >= 0) select(best);
-    });
     const tab = $("tab");
-    D.tab.forEach((t, i) => {
+    V.tab.forEach((t, i) => {
       const d = document.createElement("div");
       d.className = "tb";
       let h = '<div class="lab">e<br>A<br>D<br>G</div><div class="hd">';
@@ -453,6 +453,29 @@
       tab.appendChild(d); tabBars.push(d);
     });
     layoutTab();
+  }
+  // a tap anywhere on the sheet picks the bar: the one whose staff spans the tap across, nearest it up and down
+  $("sheet").addEventListener("click", ev => {
+    let best = -1, bestD = Infinity;
+    sheetBars.forEach((m, i) => {
+      if (!m) return;
+      const r = (m.querySelector(".staff") || m).getBoundingClientRect();
+      if (ev.clientX < r.left || ev.clientX > r.right) return;
+      const d = ev.clientY < r.top ? r.top - ev.clientY : ev.clientY > r.bottom ? ev.clientY - r.bottom : 0;
+      if (d < bestD) { bestD = d; best = i; }
+    });
+    if (best >= 0) select(best);
+  });
+  for (const v of D.notation) {
+    const b = document.createElement("button");
+    b.dataset.v = v.id; b.textContent = v.label;
+    b.onclick = () => {
+      if (S.src === v.id) return;
+      S.src = v.id; save(); buildSheet(); render();
+      if (S.view === "tab") layoutTab();
+      keepInView();
+    };
+    $("src").appendChild(b);
   }
 
   // as many bars to a row as fit with a 16th at least 10 px wide; string names only at a row's start
