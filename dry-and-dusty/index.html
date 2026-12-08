@@ -53,6 +53,10 @@
     padding: 0 10px 8px; }
   body.view-sheet #sheetPane, body.view-tab #sheetPane { display: block; }
   body.view-sheet #tab, body.view-tab #sheet { display: none; }
+  /* the playhead: a line that follows the sound through the sheet or tab, as the decks' cards */
+  #sheet, #tab { position: relative; }
+  .ph { position: absolute; left: 0; top: 0; width: 2px; margin-left: -1px; background: #ffb74d; border-radius: 1px;
+    pointer-events: none; display: none; z-index: 1; will-change: transform; }
   #sheet svg { width: 100%; height: auto; display: block; color: var(--dim); fill: currentColor; }
   #sheet g.measure { fill: currentColor; }
   #sheet g.measure { cursor: pointer; }
@@ -391,8 +395,12 @@
     const c = cells[S.start], g = grid;
     if (c.offsetTop < g.scrollTop || c.offsetTop + c.offsetHeight > g.scrollTop + g.clientHeight)
       g.scrollTop = c.offsetTop - g.clientHeight / 3;
-    if (S.view !== "none") {
-      const p = $("sheetPane"), m = (S.view === "sheet" ? sheetBars : tabBars)[S.start];
+    if (S.view !== "none") showBar(S.start);
+  }
+  // bring bar k's line to the top of the notation pane, just under the note (which stays put)
+  function showBar(k) {
+    {
+      const p = $("sheetPane"), m = (S.view === "sheet" ? sheetBars : tabBars)[k];
       if (m) {
         // on the sheet, the whole line: its bar number and chord names sit above the bar itself
         const r = (S.view === "sheet" && m.closest("g.system") || m).getBoundingClientRect(), pr = p.getBoundingClientRect();
@@ -404,25 +412,111 @@
   }
   // the bar being heard: a thin outline, as Chop Play 2
   let lastSounding = -1;
-  (function tick() {
-    let k = -1;
+  // How long sound takes from the audio clock to the ears (Bluetooth adds a lot), as the decks:
+  // the outline and the playhead show the moment being heard
+  const lag = () => (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
+  // A smooth clock for drawing: the audio clock moves in uneven steps (0, 29, 0, 20 ms from one
+  // screen frame to the next), which made the line stall and leap. The line runs on the screen's
+  // clock instead, steered gently onto the audio clock (and snapped to it when far off).
+  let clockOff = null;
+  function heardNow() {
+    const perf = performance.now() / 1000, s = ctx.currentTime - lag() - perf;
+    if (clockOff === null || Math.abs(s - clockOff) > 0.15) clockOff = s;
+    else clockOff += (s - clockOff) * 0.08;
+    return perf + clockOff;
+  }
+  function tick() {
+    let k = -1, f = 0;
     if (cur) {
-      let pos = (ctx.currentTime - cur.t0) * RATE;
+      let pos = (heardNow() - cur.t0) * RATE;
       if (pos >= 0) {
         if (S.loop) pos %= cur.len;
         if (pos < cur.len) {
           const abs = cur.a + pos;
           for (k = S.start; k < endIdx() && samp(BARS[k + 1][0]) <= abs; k++) {}
+          const a = samp(BARS[k][0]), b = samp(BARS[k][1]);
+          f = Math.min(1, Math.max(0, (abs - a) / (b - a)));
         }
       }
-    }
+    } else clockOff = null;
     if (k !== lastSounding) {
       if (lastSounding >= 0 && cells[lastSounding]) cells[lastSounding].classList.remove("sounding");
       if (k >= 0) cells[k].classList.add("sounding");
+      if (k >= 0 && S.view !== "none") showBar(k);   // the pane follows the sound onto the next line
       lastSounding = k;
     }
+    drawHead(k, f);
     requestAnimationFrame(tick);
-  })();
+  }
+  requestAnimationFrame(tick);   // from the next frame, once everything below is set up
+
+  // the playhead at fraction f of bar k. Sheet: from note to note, as the decks (notes aren't evenly
+  // spaced there), then on to the next bar's first note; tab: straight across, a 16th per slot.
+  // Where things are is measured once per bar (relative to the sheet or tab, so scrolling doesn't
+  // change it) and measured again only when the layout changes.
+  const headEl = {}, geo = new Map();
+  const resetGeo = () => geo.clear();
+  const relTo = (el, box) => { const r = el.getBoundingClientRect(); return { l: r.left - box.left, t: r.top - box.top, r: r.right - box.left, b: r.bottom - box.top }; };
+  function head(where) {
+    if (!headEl[where] || !headEl[where].isConnected) {
+      headEl[where] = document.createElement("div"); headEl[where].className = "ph"; $(where).appendChild(headEl[where]);
+    }
+    return headEl[where];
+  }
+  function noteX(id, box) {
+    const e = document.getElementById(id);
+    if (!e) return null;
+    const r = relTo(e.querySelector(".notehead") || e, box);
+    return (r.l + r.r) / 2;
+  }
+  function heads(k) { return (D.notation.find(v => v.id === S.src).heads || [])[k] || []; }
+  function barGeo(k) {
+    const key = S.view + ":" + S.src + ":" + k;
+    if (geo.has(key)) return geo.get(key);
+    let g = null;
+    if (S.view === "tab") {
+      const strs = tabBars[k] && tabBars[k].querySelector(".strs");
+      if (strs) { const r = relTo(strs, $("tab").getBoundingClientRect()); g = { l: r.l, r: r.r, t: r.t - 2, b: r.b + 2 }; }
+    } else {
+      const m = sheetBars[k], staff = m && (m.querySelector(".staff") || m);
+      if (staff) {
+        const box = $("sheet").getBoundingClientRect(), r = relTo(staff, box);
+        // the height of the five staff lines only, the same on every bar (not the notes above and below)
+        let t = Infinity, b = -Infinity;
+        for (const ln of staff.querySelectorAll(":scope > path")) { const q = relTo(ln, box); t = Math.min(t, q.t); b = Math.max(b, q.b); }
+        if (!(b > t)) { t = r.t; b = r.b; }
+        const H = heads(k), xs = H.map(h => noteX(h[1], box));
+        let next = null;   // the next bar's first note, if it starts the bar and is on the same line
+        const nm = sheetBars[k + 1], nH = heads(k + 1);
+        if (nm && nH.length && nH[0][0] === 0 && nm.closest("g.system") === m.closest("g.system")) next = noteX(nH[0][1], box);
+        g = { l: r.l, r: r.r, t: t - 8, b: b + 8, H, xs, next };
+      }
+    }
+    geo.set(key, g);
+    return g;
+  }
+  function drawHead(k, f) {
+    for (const w of ["sheet", "tab"]) if (headEl[w] && (k < 0 || S.view !== w)) headEl[w].style.display = "none";
+    if (k < 0 || S.view === "none") return;
+    const g = barGeo(k);
+    if (!g) return;
+    let x;
+    if (!g.H) x = g.l + f * (g.r - g.l);
+    else {
+      let i = -1;
+      while (i + 1 < g.H.length && g.H[i + 1][0] <= f) i++;
+      const f0 = i >= 0 ? g.H[i][0] : 0, x0 = i >= 0 ? g.xs[i] : g.l;
+      const last = i + 1 >= g.H.length;
+      const f1 = last ? 1 : g.H[i + 1][0], x1 = last ? (g.next !== null ? g.next : g.r) : g.xs[i + 1];
+      x = x0 === null || x1 === null ? g.l + f * (g.r - g.l) : x0 + (x1 - x0) * (f1 > f0 ? (f - f0) / (f1 - f0) : 0);
+    }
+    const h = head(S.view);
+    if (h.style.display !== "block") h.style.display = "block";
+    const hh = (g.b - g.t).toFixed(1) + "px";
+    if (h.style.height !== hh) h.style.height = hh;
+    h.style.transform = "translate(" + x.toFixed(1) + "px," + g.t.toFixed(1) + "px)";
+  }
+  if (window.ResizeObserver) { const ro = new ResizeObserver(resetGeo); ro.observe($("sheet")); ro.observe($("tab")); }
 
   // ---------- sheet and tab (drawn the first time they're shown) ----------
   // one transcription on the page at a time (both use ids m0, m1, ...): Tristan's or the machine's
@@ -430,6 +524,7 @@
   function buildSheet() {
     if (built === S.src) return;
     built = S.src;
+    resetGeo();
     const V = D.notation.find(v => v.id === S.src);
     $("srcNote").textContent = V.note;
     $("sheet").innerHTML = V.sheet;
@@ -480,6 +575,7 @@
 
   // as many bars to a row as fit with a 16th at least 10 px wide; string names only at a row's start
   function layoutTab() {
+    resetGeo();
     const tab = $("tab"), W = tab.clientWidth;
     if (!W || !tabBars.length) return;
     const lab = 12, n = Math.max(1, Math.floor((W - lab - 2) / (16 * 10 + 1)));
@@ -600,7 +696,7 @@
   status("Loading sounds…");
   try { for (const m of order) await loadMode(m); if ($("status").textContent === "Loading sounds…") status(""); }
   catch (e) { status("A sound didn't load: " + e.message); }
-  window.__showcase = { D, bufs, shift, ctx, S, BARS };
+  window.__showcase = { D, bufs, shift, ctx, S, BARS, drawHead, buildSheet };
 })();
 </script>
 </body>
