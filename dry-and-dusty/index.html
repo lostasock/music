@@ -25,8 +25,9 @@
   header .sub { font-size: 12px; color: var(--dim); margin-top: 2px; }
   .mixes { display: flex; gap: 0; margin: 8px 12px 4px; border: 1px solid var(--outline); border-radius: 20px;
     overflow: hidden; }
-  .mixes button { flex: 1; border: 0; background: transparent; padding: 8px 2px; font-size: 13px;
-    border-left: 1px solid var(--outline); }
+  /* each sound gets room by its label (iPhones' system font is wider), the text smaller on narrow screens */
+  .mixes button { flex: 1 1 auto; min-width: 0; white-space: nowrap; border: 0; background: transparent;
+    padding: 8px 4px; font-size: min(13px, 3.25vw); border-left: 1px solid var(--outline); }
   .mixes button:first-child { border-left: 0; }
   .mixes button.on { background: #4a4458; color: #e8def8; font-weight: 500; }
   .mixes button:disabled { color: #6c6872; cursor: default; }
@@ -63,11 +64,10 @@
   #sheet g.measure.sel { color: #8c9eff; }
   #sheet g.measure.sel .staff > path { stroke: #8c9eff; }
   .note-exp { position: sticky; top: 0; z-index: 1; background: var(--bg); padding: 6px 2px 6px; margin: 0;
-    font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden;
-    text-overflow: ellipsis; display: flex; align-items: center; gap: 8px; }
+    font-size: 11px; line-height: 13px; color: var(--dim); display: flex; align-items: center; gap: 8px; }
   .note-exp .seg { flex: none; border-radius: 6px; }
   .note-exp .seg button { padding: 2px 9px; font-size: 11px; line-height: 14px; }
-  #srcNote { overflow: hidden; text-overflow: ellipsis; }
+  #srcNote { min-width: 0; }   /* wraps onto a second line rather than being cut off */
   /* tab drawn as lines: a fixed slot per 16th (--cw wide), bars side by side as many as fit */
   #tab { display: flex; flex-wrap: wrap; row-gap: 8px; --cw: 11px; --lab: 12px; }
   .tb { --tbg: var(--bg); position: relative; background: var(--tbg); cursor: pointer; border-radius: 3px;
@@ -445,7 +445,8 @@
       if (k >= 0 && S.view !== "none") showBar(k);   // the pane follows the sound onto the next line
       lastSounding = k;
     }
-    drawHead(k, f);
+    // not sounding: the line waits at the start of the selection, where playback will start
+    if (k < 0) drawHead(S.start, 0); else drawHead(k, f);
     requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);   // from the next frame, once everything below is set up
